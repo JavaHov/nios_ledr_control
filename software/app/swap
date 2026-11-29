@@ -1,0 +1,88 @@
+
+// ------------------- OLAS -----------------------------------
+
+
+#include <stdint.h>
+#include <unistd.h>
+#include <fcntl.h>
+#include "system.h"
+#include "altera_avalon_pio_regs.h"
+#include "altera_avalon_uart_regs.h"
+
+
+static void print_string(int fd, const char *str)
+{
+	uint8_t length = 0;
+	while(str[length] != '\0')
+	{
+		length++;
+	}
+	write(fd, str, length);
+}
+
+
+int main()
+{
+
+	int jtag_fd = open(JTAG_UART_0_NAME, F_SETFL, O_RDWR | O_NONBLOCK);
+	int bt_fd = open(UART_0_NAME, F_SETFL, O_RDWR | O_NONBLOCK);
+	IOWR_ALTERA_AVALON_UART_DIVISOR(UART_0_BASE, 1301);
+
+
+	uint32_t led_state = 0x000;
+
+	IOWR_ALTERA_AVALON_PIO_DATA(PIO_0_BASE, led_state);
+
+	if(jtag_fd >= 0)
+	{
+		print_string(jtag_fd, "-------------- JTAG com open -------------------\r\n");
+		print_string(jtag_fd, "-------------- choose 0 - 8 for leds -----------\r\n");
+	}
+
+
+
+	if(bt_fd < 0 && jtag_fd >= 0)
+	{
+		print_string(jtag_fd, "--------------- Error: could not open BT --------\r\n");
+	}
+
+	char input;
+
+
+	while(1)
+	{
+		usleep(1000);
+		// ------------ Check for input from KEYBOARD JTAG --------------------------
+
+		if(jtag_fd > 0 && read(jtag_fd, &input, 1) > 0)
+		{
+			print_string(jtag_fd, &input);
+			if(bt_fd > 0 && read(bt_fd, &input, 1) > 0)
+				print_string(bt_fd, &input);
+
+			if(input >= '0' && input <= '9')
+			{
+				led_state ^= (1 << (input - '0'));
+				IOWR_ALTERA_AVALON_PIO_DATA(PIO_0_BASE, led_state);
+			}
+		}
+		// --------------Check input from PHONE (uart)-------------------------------
+
+		if(bt_fd > 0 && read(bt_fd, &input, 1) > 0)
+		{
+			print_string(bt_fd, &input);
+			if(jtag_fd > 0 && read(jtag_fd, &input, 1) > 0)
+				print_string(jtag_fd, &input);
+
+			if(input >= '0' && input <= '9')
+			{
+				led_state ^= (1 << (input - '0'));
+				IOWR_ALTERA_AVALON_PIO_DATA(PIO_0_BASE, led_state);
+			}
+		}
+	}
+
+	if(jtag_fd > 0) close(jtag_fd);
+	if(bt_fd > 0) close(bt_fd);
+	return 0;
+}
